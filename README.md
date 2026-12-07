@@ -1,40 +1,56 @@
 # Differentiable Hyperbolicity
 
-Official implementation of the paper **“Bridging Arbitrary and Tree Metrics via Differentiable Gromov Hyperbolicity”** (accepted to NeurIPS 2025). The library provides differentiable estimators of Gromov hyperbolicity and several tree-metric fitting algorithms for graph data.
+[![NeurIPS 2025](https://img.shields.io/badge/NeurIPS-2025-4b44ce)](https://openreview.net/forum?id=rIudtwY0VM)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-
-- Paper: [Bridging Arbitrary and Tree Metrics via Differentiable Gromov Hyperbolicity](https://openreview.net/forum?id=rIudtwY0VM) (NeurIPS 2025). The code in this repository was used to produce the experiments in the paper.
-- If you build on this work, please cite the paper above.
+Official implementation of the paper **“Bridging Arbitrary and Tree Metrics via Differentiable Gromov Hyperbolicity”** (accepted to NeurIPS 2025). The library provides differentiable estimators of Gromov hyperbolicity and several tree-metric fitting algorithms for graph data. If you build on this work, please cite the paper.
 
 ![Figure 1 from the paper](expes/figures/fig1.png)
 
 
 ## Installation
 
+Requires Python 3.11 (the dependencies are pinned for this version).
+
 ```bash
+git clone https://github.com/pierrehouedry/DifferentiableHyperbolicity.git
+cd DifferentiableHyperbolicity
 pip install -e .
 ```
 
-## What’s inside
+## Usage
 
-- Differentiable hyperbolicity computation with smooth max/min (`differentiable_hyperbolicity/delta.py`).
-- Tree fitting methods: DeltaZero (differentiable), Neighbor Joining, TreeRep, HCCRootedTreeFit, Gromov tree construction, and Layering approximation (`differentiable_hyperbolicity/tree_fitting_methods/`).
-- Experiment scripts used in the paper (`expes/`) and preprocessed distance matrices (`datasets/`).
-
-## Quick start
+All examples below use the distance matrix of a small toy graph:
 
 ```python
 import torch
 import networkx as nx
+
+graph = nx.random_geometric_graph(20, 0.35, seed=0)
+distances = nx.floyd_warshall_numpy(graph)               # (20 x 20) shortest-path distances
+distances_t = torch.tensor(distances, dtype=torch.float32)
+```
+
+### Computing the Gromov hyperbolicity
+
+`compute_hyperbolicity` computes δ with the four-point condition. With `scale=0` the maximum is exact; with `scale > 0` it is replaced by a smooth maximum, which makes δ differentiable with respect to the distances.
+
+```python
 from differentiable_hyperbolicity.delta import compute_hyperbolicity
+
+delta = compute_hyperbolicity(distances_t)                    # exact: 1.0
+delta_smooth = compute_hyperbolicity(distances_t, scale=10)   # smooth approximation
+```
+
+This function builds all quadruples of points, so its memory grows as N⁴: use it on small matrices, or on random subsets of points as done in DeltaZero.
+
+### Fitting a tree with DeltaZero
+
+`deltazero_tree` optimizes the distances to lower their smooth hyperbolicity while staying close to the input, then extracts a tree rooted at `root`. It returns the matrix of distances in the tree.
+
+```python
 from differentiable_hyperbolicity.tree_fitting_methods.deltazero import deltazero_tree
 
-# Build a toy graph and its distance matrix
-graph = nx.random_geometric_graph(20, 0.35, seed=0)
-distances = nx.floyd_warshall_numpy(graph)
-distances_t = torch.tensor(distances, dtype=torch.float32)
-
-# Fit a tree metric with the differentiable DeltaZero method
 tree = deltazero_tree(
     distances=distances_t,
     root=0,
@@ -47,26 +63,68 @@ tree = deltazero_tree(
     gpu=False,
     verbose=False,
 )
+
+compute_hyperbolicity(torch.tensor(tree, dtype=torch.float32))   # ~0: the result is a tree metric
 ```
 
-## Reproducing paper experiments
+### Fitting a tree with the baseline methods
 
-- Datasets used in the paper are stored in `datasets/`.
-- Benchmark scripts live in `expes/`; for example:
+The other methods compared in the paper are in `differentiable_hyperbolicity/tree_fitting_methods/` (Gromov, HCC, TreeRep, Layering, Neighbor Joining). For example:
+
+```python
+from differentiable_hyperbolicity.tree_fitting_methods.gromov import gromov_tree
+from differentiable_hyperbolicity.tree_fitting_methods.hccfit import HccLinkage
+
+tree_gromov = gromov_tree(distances, 0)   # tree distances, root 0
+
+hcc = HccLinkage(distances)
+hcc.fit_tree(0)
+tree_hcc = hcc.d_T
+```
+
+### Reproducing the experiments of the paper
+
+The distance matrices and graphs of the C. elegans and CS PhD datasets are included in `datasets/`. Run the commands from the root of the repository.
+
+The baselines are compared with `expes/benchmark.py`, which writes the average L1 error, distortion and run time to `expes/results_expes/benchmark_<dataset>.txt`:
 
 ```bash
-python expes/benchmark.py --dataset cora --methods hcc gromov treerep layering --num_expe 20
+mkdir -p expes/results_expes
+python expes/benchmark.py --dataset celegan --methods hcc gromov treerep layering --num_expe 20
 ```
+
+DeltaZero is run with `expes/grid_search.py`, over the hyperparameters listed in `expes/configs/grid_search.yaml`. Set the `dataset` field of this file to the distance matrix to use (for instance `datasets/D_celegan.pkl`), then run:
+
+```bash
+python expes/grid_search.py --config-path expes/configs/grid_search.yaml
+```
+
+The results are saved in `expes/results_expes/<dataset>_<timestamp>/`.
 
 ## Repository structure
 
 ```
 .
 ├── differentiable_hyperbolicity/   # Core library (delta computation, utilities, tree fitting)
-├── datasets/                       # Preprocessed distance matrices and raw graphs
-└── expes/                          # Experiment scripts and results
+├── datasets/                       # C. elegans and CS PhD datasets
+└── expes/
+    ├── benchmark.py                # Baseline tree fitting methods
+    ├── grid_search.py              # DeltaZero hyperparameter search
+    ├── configs/                    # Configuration of the grid search
+    └── figures/                    # Figure 1 of the paper
+```
+
+## Citation
+
+```bibtex
+@inproceedings{houedry2025bridging,
+  title     = {Bridging Arbitrary and Tree Metrics via Differentiable Gromov Hyperbolicity},
+  author    = {Houedry, Pierre and Courty, Nicolas and Martin-Baillon, Florestan and Chapel, Laetitia and Vayer, Titouan},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2025}
+}
 ```
 
 ## License
 
-This project is licensed under the MIT License.
+This project is licensed under the MIT License (see [LICENSE](LICENSE)).
