@@ -7,7 +7,6 @@ Official implementation of the paper **“Bridging Arbitrary and Tree Metrics vi
 
 ![Figure 1 from the paper](expes/figures/fig1.png)
 
-
 ## Installation
 
 Requires Python 3.11 (the dependencies are pinned for this version).
